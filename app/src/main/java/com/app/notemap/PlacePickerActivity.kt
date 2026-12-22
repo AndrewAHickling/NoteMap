@@ -1,0 +1,104 @@
+package com.app.notemap
+
+import android.content.Intent
+import android.os.Bundle
+import android.util.Log
+import androidx.activity.result.contract.ActivityResultContracts
+import com.example.notemap.BuildConfig
+import com.example.notemap.R
+import com.google.android.libraries.places.api.Places
+import com.google.android.libraries.places.api.model.Place
+import com.google.android.libraries.places.api.net.FetchPlaceRequest
+import com.google.android.libraries.places.widget.PlaceAutocomplete
+import com.google.android.libraries.places.widget.PlaceAutocompleteActivity
+
+/** An activity to launch PlaceAutocomplete from Places SDK and fetch the selected Place.
+ *  A place id and name are returned to the activity that started PlacePickerActivity,
+ *  which is always MainMenuActivity
+ */
+class PlacePickerActivity : BaseActivity() {
+    private val autocompleteLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val data = result.data
+            when (result.resultCode) {
+                RESULT_OK -> {
+                    val prediction = data?.let { PlaceAutocomplete.getPredictionFromIntent(it) }
+                    val sessionToken = data?.let { PlaceAutocomplete.getSessionTokenFromIntent(it) }
+                    if (prediction != null) {
+                        val fields =
+                            listOf(
+                                Place.Field.ID,
+                                Place.Field.DISPLAY_NAME,
+                                //      Place.Field.LOCATION,
+                                //       Place.Field.TYPES,
+                            )
+                        val request =
+                            FetchPlaceRequest.builder(prediction.placeId, fields)
+                                .setSessionToken(sessionToken)
+                                .build()
+                        Places.createClient(this)
+                            .fetchPlace(request)
+                            .addOnSuccessListener { response ->
+                                user?.setCommuterDestinationId(response.place.id ?: "")
+                                user?.setCommuterDestinationName(response.place.displayName ?: "")
+                               // setResult(RESULT_OK, Intent().putExtra("PLACE", response.place))
+                                finish()
+                            }
+                            .addOnFailureListener { exception ->
+                                Log.e(
+                                    TAG,
+                                    "Failed to fetch place details for ${prediction.placeId}",
+                                    exception
+                                )
+                                setResult(RESULT_CANCELED)
+                                finish()
+                            }
+                    } else {
+                        setResult(RESULT_CANCELED)
+                        finish()
+                    }
+                }
+
+                PlaceAutocompleteActivity.RESULT_ERROR -> {
+                    val status = data?.let { PlaceAutocomplete.getResultStatusFromIntent(it) }
+                    Log.e(TAG, "PlaceAutocomplete failed with status: $status")
+                    setResult(RESULT_CANCELED, Intent().putExtra("STATUS", status))
+                    finish()
+                }
+
+                else -> {
+                    setResult(RESULT_CANCELED)
+                    finish()
+                }
+            }
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_place_picker)
+
+
+        val apiKey = BuildConfig.PLACES_API_KEY
+
+        // Initialize the SDK
+        Places.initializeWithNewPlacesApiEnabled(applicationContext, apiKey)
+
+        if (!Places.isInitialized()) {
+            Log.e(TAG, "Places SDK is not initialized; check that MAPS_API_KEY is configured.")
+            setResult(RESULT_CANCELED)
+            finish()
+            return
+        }
+
+        if (savedInstanceState == null) {
+            val autocompleteIntent = PlaceAutocomplete.IntentBuilder()
+                .setInitialQuery(user?.getCommuterDestinationName()).build(this)
+            autocompleteLauncher.launch(autocompleteIntent)
+        }
+    }
+
+    companion object {
+        private const val TAG = "PlacePickerActivity"
+
+    }
+}
